@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         Mutex,
     },
 };
@@ -42,22 +42,32 @@ pub fn focus_window<R: Runtime>(
     Ok(())
 }
 
+// The newest load's id; older workers notice the change and stop emitting.
+static ACTIVE_LOAD: AtomicU64 = AtomicU64::new(0);
+
+// Async so the directory scan runs off the main thread and never freezes the window.
 #[tauri::command]
-pub fn start_load_images(
+pub async fn start_load_images(
     dir: Option<String>,
     sort_by: Option<SortBy>,
+    load_id: u64,
     app: tauri::AppHandle,
-) -> Result<(), String> {
+    state: State<'_, Mutex<config::Setting>>,
+) -> Result<String, String> {
+    ACTIVE_LOAD.store(load_id, Ordering::SeqCst);
+    let is_current = move || ACTIVE_LOAD.load(Ordering::Relaxed) == load_id;
+
     let dir_path: PathBuf = match dir {
         Some(d) => PathBuf::from(d),
         None => {
             dirs::picture_dir().ok_or_else(|| "Could not find pictures directory".to_string())?
         }
     };
+    let recursive = state.lock().unwrap().subdir;
 
-    log::info!("Scanning: {}", dir_path.display());
+    log::info!("Scanning: {} (subdir={recursive})", dir_path.display());
 
-    let entries = scanner::scan(&dir_path, sort_by.unwrap_or_default())?;
+    let entries = scanner::scan(&dir_path, sort_by.unwrap_or_default(), recursive)?;
     let total = entries.len();
     log::info!("Found {} image(s)", total);
 
@@ -73,6 +83,7 @@ pub fn start_load_images(
                 app.emit(
                     "load-done",
                     LoadDone {
+                        load_id,
                         loaded: 0,
                         skipped: total,
                     },
@@ -87,6 +98,9 @@ pub fn start_load_images(
 
         pool.install(|| {
             entries.par_iter().enumerate().for_each(|(index, entry)| {
+                if !is_current() {
+                    return;
+                }
                 let name = entry
                     .path
                     .file_name()
@@ -101,6 +115,7 @@ pub fn start_load_images(
                         app.emit(
                             "thumbnail",
                             ImageEntry {
+                                load_id,
                                 index,
                                 path: entry.path.to_string_lossy().into_owned(),
                                 thumbnail: format!(
@@ -123,10 +138,15 @@ pub fn start_load_images(
 
         let n_loaded = loaded.load(Ordering::Relaxed);
         let n_skipped = skipped.load(Ordering::Relaxed);
+        if !is_current() {
+            log::info!("Load superseded after {n_loaded}/{total}");
+            return;
+        }
         log::info!("Done — {n_loaded} loaded, {n_skipped} skipped");
         app.emit(
             "load-done",
             LoadDone {
+                load_id,
                 loaded: n_loaded,
                 skipped: n_skipped,
             },
@@ -134,7 +154,7 @@ pub fn start_load_images(
         .ok();
     });
 
-    Ok(())
+    Ok(dir_path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -158,20 +178,38 @@ pub fn save_config(
     Ok(())
 }
 
+// Bumped per pick; a pick still waiting on SET_LOCK behind a newer one is dropped.
+static LATEST_PICK: AtomicU64 = AtomicU64::new(0);
+static SET_LOCK: Mutex<()> = Mutex::new(());
+
+// Async because `wp::set_from_path` shells out (osascript on macOS) and would block the UI.
 #[tauri::command]
-pub fn set_wallpaper(
+pub async fn set_wallpaper(
     path: String,
     app: tauri::AppHandle,
-    state: State<Mutex<config::Setting>>,
+    state: State<'_, Mutex<config::Setting>>,
 ) -> Result<(), String> {
     let skip = state.lock().unwrap().skip_set_wallpaper;
+    let id = LATEST_PICK.fetch_add(1, Ordering::SeqCst) + 1;
 
-    if skip {
-        log::info!("skip_set_wallpaper=true — skipping wp::set_from_path");
-    } else {
-        wp::set_from_path(&path).map_err(|e| e.to_string())?;
+    let applied = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if LATEST_PICK.load(Ordering::SeqCst) != id {
+            log::info!("skipped \"{path}\" — a newer wallpaper was picked");
+            return Ok(None);
+        }
+        if skip {
+            log::info!("skip_set_wallpaper=true — skipping wp::set_from_path");
+        } else {
+            wp::set_from_path(&path).map_err(|e| e.to_string())?;
+        }
+        Ok::<_, String>(Some(path))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    if let Some(path) = applied {
+        hook::spawn_post_command(app, path);
     }
-
-    hook::spawn_post_command(app, path);
     Ok(())
 }

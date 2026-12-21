@@ -161,6 +161,18 @@ pub fn get(path: &Path) -> Option<Vec<u8>> {
     }
 
     let data = generate(path)?;
-    let _ = std::fs::write(&cache, &data);
+    if let Err(e) = write_atomic(&cache, &data) {
+        log::debug!("thumbnail cache write failed for {}: {e}", cache.display());
+    }
     Some(data)
+}
+
+// Temp file + rename so a crash or concurrent writer never leaves a truncated JPEG behind.
+fn write_atomic(dest: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(data)?;
+    tmp.persist(dest).map_err(|e| e.error)?;
+    Ok(())
 }

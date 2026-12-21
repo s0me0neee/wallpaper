@@ -79,7 +79,7 @@ export function appendThumb(entry: ImageEntry, _selectIt = false, sort = "name")
   item.style.order = String(entry.index);
   item.style.setProperty('--i', String(entry.index));
 
-  const filename = entry.path.split("/").pop() ?? "";
+  const filename = entry.path.split(/[\\/]/).pop() ?? "";
 
   const img = document.createElement("img");
   img.decoding = "async";

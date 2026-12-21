@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Clone)]
 pub struct ImageEntry {
+    pub load_id: u64,
     pub index: usize,
     pub path: String,
     pub thumbnail: String,
@@ -11,6 +12,7 @@ pub struct ImageEntry {
 
 #[derive(Serialize, Clone)]
 pub struct LoadDone {
+    pub load_id: u64,
     pub loaded: usize,
     pub skipped: usize,
 }

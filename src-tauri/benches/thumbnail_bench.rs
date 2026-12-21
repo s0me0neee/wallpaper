@@ -1,6 +1,7 @@
-use criterion::{black_box, BenchmarkId, Criterion, Throughput};
+use criterion::{BenchmarkId, Criterion, Throughput};
 use rayon::prelude::*;
 use std::{
+    hint::black_box,
     path::PathBuf,
     time::{Duration, Instant},
 };

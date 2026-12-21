@@ -9,6 +9,7 @@ export interface AppConfig {
 }
 
 export interface ImageEntry {
+  load_id: number;
   index: number;
   path: string;
   thumbnail: string;
@@ -17,6 +18,7 @@ export interface ImageEntry {
 }
 
 export interface LoadDone {
+  load_id: number;
   loaded: number;
   skipped: number;
 }

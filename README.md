@@ -7,9 +7,10 @@ A lightweight floating wallpaper picker built with [Tauri v2](https://tauri.app)
 - Floating, always-on-top window (720 × 520, borderless)
 - Parallel thumbnail generation with disk cache — near-instant on repeat opens
 - Sort by name, date, or file size (ascending/descending)
-- Ctrl +/- to zoom the grid (2–8 columns)
+- Cmd/Ctrl +/- to zoom the grid (2–8 columns)
+- Optional recursive scan of subfolders
 - hjkl / arrow key navigation
-- Lua config (`conf.lua`) — remembers last directory, sort order, and column count
+- Lua config (`conf.lua`) — default directory, sort order, column count, window size
 - Post-command hook — define a Lua function in `conf.lua` that runs after every wallpaper change
 - CLI mode — set a wallpaper from the terminal without opening the GUI
 - Esc or ✕ to close
@@ -94,8 +95,9 @@ Runs a two-phase benchmark: a one-shot stats report (mean, p25/p50/p75, img/s fo
 | `l` / `→` | Select right |
 | `k` / `↑` | Select up |
 | `j` / `↓` | Select down |
-| `Ctrl` + `+` | More columns (zoom in) |
-| `Ctrl` + `-` | Fewer columns (zoom out) |
+| `Enter` / double-click | Set as wallpaper |
+| `Cmd`/`Ctrl` + `+` | Fewer, larger thumbnails (zoom in) |
+| `Cmd`/`Ctrl` + `-` | More, smaller thumbnails (zoom out) |
 | `Esc` | Close |
 
 ## Config
@@ -107,7 +109,7 @@ return {
     image_dir      = "/home/user/Pictures/wallpaper",
     order          = "name",   -- name | name_desc | date | date_old | size | size_asc
     number_of_cols = 4,
-    subdir         = false,
+    subdir         = false,    -- also scan subfolders (hidden files/folders are skipped)
     window_width   = 720,
     window_height  = 520,
     skip_set_wallpaper = false,
@@ -120,7 +122,7 @@ return {
 }
 ```
 
-All fields are optional and fall back to built-in defaults. Changes made in the GUI (directory, sort order, columns) persist for the session only — edit `conf.lua` directly to make them permanent.
+All fields are optional and fall back to built-in defaults. Changes made in the GUI (directory, sort order, columns, subfolders) persist for the session only — edit `conf.lua` directly to make them permanent.
 
 ### Post-command hook
 

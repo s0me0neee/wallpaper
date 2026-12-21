@@ -33,6 +33,7 @@ function initSettings(): void {
   const wInput     = document.getElementById("win-width")  as HTMLInputElement;
   const hInput     = document.getElementById("win-height") as HTMLInputElement;
   const skipToggle = document.getElementById("skip-set-wallpaper") as HTMLInputElement;
+  const subdirToggle = document.getElementById("subdir") as HTMLInputElement;
 
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -77,6 +78,13 @@ function initSettings(): void {
   skipToggle.addEventListener("change", () => {
     appConfig.skip_set_wallpaper = skipToggle.checked;
     saveConfig();
+  });
+
+  subdirToggle.addEventListener("change", async () => {
+    appConfig.subdir = subdirToggle.checked;
+    // Await so the backend scan sees the new value.
+    await invoke("save_config", { setting: appConfig }).catch((e) => console.warn("save_config:", e));
+    loadImages(currentDir, currentSort);
   });
 }
 
@@ -135,6 +143,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   (document.getElementById("win-width")  as HTMLInputElement).value = String(appConfig.window_width);
   (document.getElementById("win-height") as HTMLInputElement).value = String(appConfig.window_height);
   (document.getElementById("skip-set-wallpaper") as HTMLInputElement).checked = appConfig.skip_set_wallpaper;
+  (document.getElementById("subdir") as HTMLInputElement).checked = appConfig.subdir;
 
   // Blur any form control that may have grabbed focus during config load
   (document.activeElement as HTMLElement | null)?.blur();

@@ -42,8 +42,8 @@ Standard Tauri v2 hybrid: Rust backend streams data to a TypeScript frontend via
 | `config.rs`    | Load `~/.config/wallpaper/conf.lua` via mlua; extracts `Setting` fields from the returned table; registers `post_command` function in Lua globals; macOS falls back to `~/Library/Application Support` if `~/.config` doesn't exist                              |
 | `commands.rs`  | Tauri command handlers exposed to the frontend; `set_wallpaper` applies the wallpaper then hands off to `hook::spawn_post_command`                                                                                                                                 |
 | `hook.rs`      | Post-command runtime: registers the Lua `wall.run` helper, resolves the login shell's `PATH`/locale for Finder launches, runs `_wall_post_command` on a background thread                                                                                          |
-| `scanner.rs`   | Reads a directory, filters image files, sorts by name/date/size                                                                                                                                                                                                    |
-| `thumbnail.rs` | Generate JPEG thumbnails (Lanczos3, 1000×600, q92); disk cache in `~/.cache/wallpaper/thumbnails/`; cache cleanup on startup                                                                                                                                       |
+| `scanner.rs`   | Walks a directory (recursive when `subdir`, skipping dotfiles), filters images, sorts                                                                                                                                                                                                  |
+| `thumbnail.rs` | Generate JPEG thumbnails (Lanczos3, 900×500, q90); atomic disk cache in `~/.cache/wallpaper/thumbnails/`; cleanup on startup                                                                                                                                      |
 | `types.rs`     | Shared serde types: `ImageEntry`, `LoadDone`, `SortBy`                                                                                                                                                                                                             |
 | `test.rs`      | `TEST`/`BENCH` env var handling for dev                                                                                                                                                                                                                            |
 
@@ -53,7 +53,7 @@ On macOS the app bundle binary is at `/Applications/wall.app/Contents/MacOS/wall
 
 **Thumbnail cache** filenames encode path hash + mtime + dimensions + quality so stale entries are automatically bypassed. `cleanup()` runs on startup in a background thread and evicts: duplicate versions of the same image, entries older than 30 days, and total size over 200 MB.
 
-**Parallelism** — thumbnail generation uses a capped rayon thread pool (`clamp(2, 6)` threads). Rayon is used instead of tokio because decoding is CPU-bound, not I/O-bound.
+**Parallelism** — thumbnail generation uses a capped rayon thread pool (`clamp(2, 8)` threads). Rayon is used instead of tokio because decoding is CPU-bound, not I/O-bound.
 
 **Post-commands** — if `post_command` is defined as a function in `conf.lua`, `commands::set_wallpaper` calls `hook::spawn_post_command`, which runs it on a background thread with the absolute image path as the sole argument. The Lua runtime (`mlua::Lua`) is shared via a `Mutex<Lua>` Tauri state, so hooks run one at a time; a queued hook is skipped if a newer pick arrived (`LATEST` counter). Lua errors are logged at error level.
 
@@ -74,6 +74,10 @@ On macOS the app bundle binary is at `/Applications/wall.app/Contents/MacOS/wall
 
 - **Commands** (`invoke`): request/response — `start_load_images`, `get_config`, `save_config`, `get_startup_dir`, `set_wallpaper`
 - **Events** (`listen`): streaming — `thumbnail` (one per image), `load-done` (final count)
+
+The frontend passes a `loadId` to `start_load_images` (which returns the resolved directory); both events echo it as `load_id`. A newer load makes older workers stop and the frontend drops events whose id isn't current — this keeps rapid sort/dir changes from mixing grids.
+
+`start_load_images` and `set_wallpaper` are `async` so the scan and `wp::set_from_path` (osascript on macOS) run off the main thread. `set_wallpaper` serializes picks and drops one that was superseded while waiting.
 
 Commands must be registered in `generate_handler![]` in `lib.rs` **and** listed in `src-tauri/capabilities/default.json`.
 
@@ -116,6 +120,8 @@ All fields are optional and fall back to defaults. `save_config` (called from th
 | `image 0.25`                | Image decode + Lanczos3 resize (jpeg/png/webp/gif/bmp features only) |
 | `rayon`                     | CPU-parallel thumbnail generation                                    |
 | `duct`                      | Spawn post-command programs with captured output and a timeout       |
+| `walkdir`                   | Directory traversal for the scanner (recursive `subdir` mode)        |
+| `tempfile`                  | Temp file + rename for atomic thumbnail cache writes                 |
 | `base64 0.22`               | Encode thumbnail bytes as data URLs for IPC                          |
 | `dirs`                      | Cross-platform config/cache/pictures directory paths                 |
 | `thiserror`                 | Error types in `config.rs`                                           |
